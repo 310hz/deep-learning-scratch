@@ -20,6 +20,11 @@ def main(
         "-c", "--dpath-ckpt",
         help="Path to the directory where checkpoints will be saved.",
     ),
+    seed: int = typer.Option(
+        0,
+        "--seed",
+        help="Random seed for reproducibility.",
+    ),
     test_stream: bool = typer.Option(
         False,
         "--test-stream",
@@ -70,6 +75,7 @@ def main(
     pipeline = get_pipeline(src)
     pipeline.train(
         dpath_ckpt=dpath_ckpt,
+        seed=seed,
         test_stream=test_stream,
         accelerator=accelerator,
         devices=devices,

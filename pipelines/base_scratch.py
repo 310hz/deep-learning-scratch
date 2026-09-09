@@ -38,9 +38,14 @@ class Pipeline(ABC):
     def train(
         self,
         dpath_ckpt=None,
+        seed=0,
         test_stream=False,
         **kwargs, # for fabric compatibility
     ):
+        torch.manual_seed(seed)
+        torch.cuda.manual_seed(seed)
+        self.seed = seed
+
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self._setup_train(dpath_ckpt)
 
@@ -256,7 +261,7 @@ class Pipeline(ABC):
 
     def _get_dataloader(self, test_stream):
         ds_train, ds_test, get_ds_func = self.get_dataset(test_stream)
-        ds_train = ds_train.shuffle(buffer_size=10000)
+        ds_train = ds_train.shuffle(buffer_size=10000, seed=self.seed)
 
         if (self.world_size >= 2) and (self.global_rank is not None):
             ds_train = ds_train.shard(
