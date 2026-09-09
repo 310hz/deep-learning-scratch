@@ -73,7 +73,7 @@ def main(
         test_stream=test_stream,
         accelerator=accelerator,
         devices=devices,
-        strategy=strategy
+        strategy=strategy,
     )
 
 
