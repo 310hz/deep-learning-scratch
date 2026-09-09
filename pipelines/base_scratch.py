@@ -11,7 +11,7 @@ import torch
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.accelerator import current_accelerator
-from torch.utils.data import DataLoader
+from torchdata.stateful_dataloader import StatefulDataLoader
 from transformers import get_cosine_schedule_with_warmup
 from muon import MuonWithAuxAdam, SingleDeviceMuonWithAuxAdam
 from safetensors.torch import save_file
@@ -72,6 +72,7 @@ class Pipeline(ABC):
             dtype=torch.bfloat16,
         )
 
+        self._setup_checkpoint(dpath_ckpt)
         self._show_train_info()
 
         self.model.train()
@@ -184,7 +185,6 @@ class Pipeline(ABC):
             self.global_rank = 0
             self.device = current_accelerator(check_available=True) or CPU
         self.is_master = self.global_rank == 0
-        self._setup_checkpoint(dpath_ckpt)
 
         if self.is_master:
             name_default = (
@@ -226,6 +226,7 @@ class Pipeline(ABC):
             self.optimizer.load_state_dict(state_dict["optimizer"])
             self.scheduler.load_state_dict(state_dict["scheduler"])
             self.scaler.load_state_dict(state_dict["scaler"])
+            self.train_loader.load_state_dict(state_dict["train_loader"])
             self.now_steps = state_dict["now_steps"]
             self.resume = True
         self.dpath_ckpt = dpath_ckpt
@@ -273,12 +274,12 @@ class Pipeline(ABC):
                 index=self.global_rank,
             )
 
-        train_loader = DataLoader(
+        train_loader = StatefulDataLoader(
             get_ds_func(ds_train),
             batch_size=self.config.train.batch_size,
             pin_memory=True,
         )
-        test_loader = DataLoader(
+        test_loader = StatefulDataLoader(
             get_ds_func(ds_test),
             batch_size=self.config.train.batch_size,
             pin_memory=True,
@@ -330,6 +331,7 @@ class Pipeline(ABC):
             "optimizer": self.optimizer.state_dict(),
             "scheduler": self.scheduler.state_dict(),
             "scaler": self.scaler.state_dict(),
+            "train_loader": self.train_loader.state_dict(),
         }
         torch.save(state_dict, self.dpath_ckpt / FNAME_STATE)
 
