@@ -39,9 +39,7 @@ class Pipeline(ABC):
         self,
         dpath_ckpt=None,
         test_stream=False,
-        accelerator="auto",
-        devices="auto",
-        strategy="auto",
+        **kwargs, # for fabric compatibility
     ):
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self._setup_train(dpath_ckpt)
