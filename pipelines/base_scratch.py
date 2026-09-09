@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -17,7 +18,6 @@ from muon import MuonWithAuxAdam, SingleDeviceMuonWithAuxAdam
 from safetensors.torch import save_file
 import wandb
 from dotenv import load_dotenv
-from environs import env
 from tqdm import tqdm
 
 
@@ -80,7 +80,7 @@ class Pipeline(ABC):
                 f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
             )
             self.wandb_run = wandb.init(
-                project=env("WANDB_PROJECT_NAME"),
+                project=os.getenv("WANDB_PROJECT_NAME"),
                 group=self.config.task.name,
                 name=self.config.train.wandb_run or name_default,
                 id=self.wandb_id,
@@ -185,11 +185,11 @@ class Pipeline(ABC):
         self.is_dist = (
             dist.is_available()
             and torch.cuda.is_available()
-            and env.int("WORLD_SIZE") > 1
+            and int(os.getenv("WORLD_SIZE", 0)) > 1
         )
         if self.is_dist:
-            self.local_rank = env.int("LOCAL_RANK")
-            self.global_rank = env.int("RANK")
+            self.local_rank = int(os.getenv("LOCAL_RANK"))
+            self.global_rank = int(os.getenv("RANK"))
             torch.accelerator.set_device_index(self.local_rank)
             acc = torch.accelerator.current_accelerator()
             backend = torch.distributed.get_default_backend_for_device(acc)
