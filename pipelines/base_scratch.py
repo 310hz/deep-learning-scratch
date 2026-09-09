@@ -47,7 +47,8 @@ class Pipeline(ABC):
         self.seed = seed
 
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
-        self._setup_train(dpath_ckpt)
+        self._setup_checkpoint(dpath_ckpt)
+        self._setup_train()
 
         if self.is_master:
             print("Training started.", flush=True)
@@ -71,8 +72,22 @@ class Pipeline(ABC):
             device_type=self.device.type,
             dtype=torch.bfloat16,
         )
+        self._load_state_dict()
 
-        self._setup_checkpoint(dpath_ckpt)
+        if self.is_master:
+            name_default = (
+                f"[{self.config.model.name}] "
+                f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
+            )
+            self.wandb_run = wandb.init(
+                project=env("WANDB_PROJECT_NAME"),
+                group=self.config.task.name,
+                name=self.config.train.wandb_run or name_default,
+                id=self.wandb_id,
+                config=self.config,
+                resume="allow",
+            )
+
         self._show_train_info()
 
         self.model.train()
@@ -154,7 +169,7 @@ class Pipeline(ABC):
         model = cls(**arch)
         return model
 
-    def _setup_train(self, dpath_ckpt=None):
+    def _setup_train(self):
         ct = self.config.train # alias
         self.total_steps = ct.total_steps
         self.grad_accum_steps = ct.grad_accum_steps
@@ -166,6 +181,7 @@ class Pipeline(ABC):
         self.save_interval = ct.save_interval
 
         self.now_steps = 0
+        self.wandb_id = None
         self.is_dist = (
             dist.is_available()
             and torch.cuda.is_available()
@@ -186,18 +202,6 @@ class Pipeline(ABC):
             self.device = current_accelerator(check_available=True) or CPU
         self.is_master = self.global_rank == 0
 
-        if self.is_master:
-            name_default = (
-                f"[{self.config.model.name}] "
-                f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
-            )
-            self.wandb_run = wandb.init(
-                project=env("WANDB_PROJECT_NAME"),
-                group=self.config.task.name,
-                name=self.config.train.wandb_run or name_default,
-                config=self.config,
-            )
-
     def _show_train_info(self):
         if self.is_master:
             n_params = sum(p.numel() for p in self.model.parameters())
@@ -214,6 +218,7 @@ class Pipeline(ABC):
             datestr = self.start_time.strftime("%Y%m%d_%H%M%S")
             dpath_ckpt = DPATH_CHECKPOINTS / datestr
             dpath_ckpt.mkdir(parents=True, exist_ok=True)
+            self.state_dict = None
             self.resume = False
         else:
             dpath_ckpt = Path(dpath_ckpt)
@@ -221,16 +226,19 @@ class Pipeline(ABC):
                 f"The checkpoint directory {dpath_ckpt} does not exist."
 
             latest_ckpt = dpath_ckpt / FNAME_STATE
-            state_dict = torch.load(latest_ckpt, map_location=CPU)
+            self.state_dict = torch.load(latest_ckpt, map_location=CPU)
+            self.resume = True
+        self.dpath_ckpt = dpath_ckpt
+
+    def _load_state_dict(self):
+        if state_dict := self.state_dict:
             self.model.load_state_dict(state_dict["model"])
             self.optimizer.load_state_dict(state_dict["optimizer"])
             self.scheduler.load_state_dict(state_dict["scheduler"])
             self.scaler.load_state_dict(state_dict["scaler"])
             self.train_loader.load_state_dict(state_dict["train_loader"])
             self.now_steps = state_dict["now_steps"]
-            self.resume = True
-        self.dpath_ckpt = dpath_ckpt
-
+            self.wandb_id = state_dict["wandb_id"]
 
     def _get_optimizer(self):
         params_adam = []
@@ -332,6 +340,7 @@ class Pipeline(ABC):
             "scheduler": self.scheduler.state_dict(),
             "scaler": self.scaler.state_dict(),
             "train_loader": self.train_loader.state_dict(),
+            "wandb_id": self.wandb_run.id,
         }
         torch.save(state_dict, self.dpath_ckpt / FNAME_STATE)
 
