@@ -18,6 +18,7 @@ def main(
     fpath_config: str = typer.Argument(help="Path to the configuration file."),
 ):
     pipeline = get_pipeline(fpath_config)
+    pipeline.setup_inference()
     print(f"Number of parameters: {pipeline.n_params:,}")
 
 

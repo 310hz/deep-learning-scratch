@@ -21,6 +21,7 @@ def main(
     fpath_config: str = typer.Argument(help="Path to the configuration file."),
 ):
     pipeline = get_pipeline(fpath_config)
+    pipeline.setup_inference()
     n_params = pipeline.n_params
     total_tokens = n_params * 20
     batch_size = pipeline.config.train.batch_size

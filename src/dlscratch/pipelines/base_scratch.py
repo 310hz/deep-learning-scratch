@@ -21,9 +21,8 @@ from dotenv import load_dotenv
 from tqdm import tqdm
 
 
-ROOT = Path(__file__).parent.parent
-DPATH_CHECKPOINTS = ROOT / "checkpoints"
-MODULE_MODELS = "models"
+DPATH_CHECKPOINTS = Path("checkpoints")
+MODULE_MODELS = "dlscratch.models"
 FNAME_STATE = "state.pth"
 FNAME_MODEL = "model.safetensors"
 CPU = torch.device("cpu")
@@ -144,6 +143,15 @@ class Pipeline(ABC):
         if self.is_master:
             print("Training finished.", flush=True)
             self.wandb_run.finish()
+
+
+    def setup_inference(self, params=None):
+        self.device = current_accelerator(check_available=True) or CPU
+        self.model = self._get_model()
+        self.model = self.model.to(self.device)
+        if params:
+            self.model.load_state_dict(params)
+        self.n_params = sum(p.numel() for p in self.model.parameters())
 
 
     @abstractmethod

@@ -19,12 +19,14 @@ def get_pipeline(src: str | Path):
             params = None
         case ".pth" | ".pt":
             state_dict = torch.load(src, map_location="cpu")
-            config = get_config(state_dict["config"])
             params = state_dict["model"]
+            config = get_config(state_dict["config"])
         case _:
             raise ValueError(f"Supported source types are .toml, .pth(pt).")
 
     task = config.task.name
     cls = getattr(import_module(f"{MODULE_PIPELINES}"), f"{task}Pipeline")
     pipeline = cls(config)
+    if params:
+        pipeline.setup_inference(params)
     return pipeline
