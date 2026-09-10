@@ -1,5 +1,5 @@
 [project]
-name = "transformers-scratch"
+name = "dlscratch"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -30,3 +30,7 @@ dev = [
 
 [project.scripts]
 train = "dlscratch.train:app"
+
+[build-system]
+requires = ["uv_build>=0.12.11,<0.13"]
+build-backend = "uv_build"
