@@ -1,0 +1,18 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+  gpus: all
+  working_dir: /workspace
+  volumes:
+    - .:/workspace
+    - ./cache:/root/.cache
+
+services:
+  train:
+    <<: *app
+    entrypoint: ["uv", "run", "--locked", "train"]
+
+  debug:
+    <<: *app
+    command: ["bash"]
