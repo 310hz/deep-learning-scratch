@@ -1,6 +1,6 @@
-import os
-
 import typer
+
+from dlscratch.pipelines import get_pipeline
 
 
 CONTEXT_SETTINGS = dict(help_option_names=["-h", "--help"])
@@ -57,21 +57,8 @@ def main(
             "passed to Lightning Fabric."
         ),
     ),
-    use_scratch: bool = typer.Option(
-        False,
-        "--use-scratch",
-        help=(
-            "Use the scratch implementation of the pipeline instead of "
-            "the Lightning Fabric implementation."
-        ),
-    ),
 ):
     """Train a model."""
-
-    if use_scratch:
-        os.environ["DEEP_LEARNING_SCRATCH_USE_SCRATCH"] = "1"
-
-    from dlscratch.pipelines import get_pipeline
     pipeline = get_pipeline(src)
     pipeline.train(
         dpath_ckpt=dpath_ckpt,
