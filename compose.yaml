@@ -7,11 +7,23 @@ x-app: &app
   volumes:
     - .:/workspace
     - ./cache:/root/.cache
+  environment:
+    PYTHONPATH: /workspace/src
 
 services:
   train:
     <<: *app
     entrypoint: ["uv", "run", "--locked", "train"]
+
+  torchrun:
+    <<: *app
+    entrypoint:
+      [
+        "uv", "run", "--locked",
+        "torchrun",
+        "--nproc-per-node=${NPROC_PER_NODE:-2}",
+        "src/dlscratch/scripts/train.py"
+      ]
 
   debug:
     <<: *app
