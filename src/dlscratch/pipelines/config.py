@@ -5,8 +5,7 @@ from dataclasses import dataclass, field, asdict
 from dacite import from_dict
 
 
-ROOT = Path(__file__).parent.parent
-DPATH_CONFIG = ROOT / "config"
+DPATH_CONFIG = Path("config")
 
 
 @dataclass(frozen=True)

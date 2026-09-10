@@ -3,7 +3,7 @@ import sys; sys.path.insert(0, os.getcwd())
 
 import typer
 
-from pipelines import get_pipeline
+from dlscratch.pipelines import get_pipeline
 
 
 CONTEXT_SETTINGS = dict(help_option_names=["-h", "--help"])

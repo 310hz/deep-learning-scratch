@@ -29,7 +29,10 @@ dev = [
 ]
 
 [project.scripts]
-train = "dlscratch.train:app"
+train = "dlscratch.scripts.train:app"
+num_params = "dlscratch.scripts.num_params:app"
+scaling_law = "dlscratch.scripts.scaling_law:app"
+train_tokenizer = "dlscratch.scripts.train_tokenizer:app"
 
 [build-system]
 requires = ["uv_build>=0.12.11,<0.13"]

@@ -6,7 +6,7 @@ import torch
 from .config import get_config
 
 
-MODULE_PIPELINES = "pipelines"
+MODULE_PIPELINES = "dlscratch.pipelines"
 
 
 def get_pipeline(src: str | Path):
