@@ -8,6 +8,7 @@ x-app: &app
     - ./cache:/root/.cache
   environment:
     PYTHONPATH: /workspace/src
+    UV_PROJECT_ENVIRONMENT: /opt/venv
 
   deploy:
     resources:
