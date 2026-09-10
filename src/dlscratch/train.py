@@ -71,7 +71,7 @@ def main(
     if use_scratch:
         os.environ["DEEP_LEARNING_SCRATCH_USE_SCRATCH"] = "1"
 
-    from pipelines import get_pipeline
+    from dlscratch.pipelines import get_pipeline
     pipeline = get_pipeline(src)
     pipeline.train(
         dpath_ckpt=dpath_ckpt,

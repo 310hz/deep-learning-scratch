@@ -27,3 +27,6 @@ dev = [
     "jupyter>=1.1.1",
     "matplotlib>=3.10.8",
 ]
+
+[project.scripts]
+train = "dlscratch.train:app"
