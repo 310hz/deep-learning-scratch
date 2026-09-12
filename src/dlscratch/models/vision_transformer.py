@@ -34,7 +34,7 @@ class VisionTransformerEncoder(nn.Module):
         n_heads,
     ):
         super().__init__()
-        self.embedding = ImageEmbedding(image_size, patch_size, hidden_size)
+        self.embed = ImageEmbedding(image_size, patch_size, hidden_size)
         self.pe = LearnablePositionalEmbedding(
             hidden_size,
             max_len=(image_size // patch_size) ** 2 + 1
@@ -47,7 +47,7 @@ class VisionTransformerEncoder(nn.Module):
         self.cls = nn.Parameter(torch.randn(hidden_size))
 
     def forward(self, x):
-        x = self.embedding(x)
+        x = self.embed(x)
         x = torch.cat([self.cls.repeat(x.size(0), 1, 1), x], dim=1)
         x = self.pe(x)
         for layer in self.transformer_layers:

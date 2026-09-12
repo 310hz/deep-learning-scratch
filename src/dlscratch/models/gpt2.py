@@ -40,7 +40,7 @@ class GPT2Encoder(nn.Module):
         is_causal=False,
     ):
         super().__init__()
-        self.embedding = nn.Embedding(vocab_size, d_model)
+        self.embed = nn.Embedding(vocab_size, d_model)
         self.pe = LearnablePositionalEmbedding(d_model, max_len)
         self.dropout = nn.Dropout(dropout)
         self.transformer_layers = nn.ModuleList([
@@ -49,7 +49,7 @@ class GPT2Encoder(nn.Module):
         ])
 
     def forward(self, x, mask=None):
-        x = self.embedding(x)
+        x = self.embed(x)
         x = self.pe(x)
         x = self.dropout(x)
         for layer in self.transformer_layers:
@@ -80,10 +80,10 @@ class GPT2(nn.Module, PyTorchModelHubMixin):
             is_causal=True,
         )
         self.norm = nn.LayerNorm(d_model)
-        self.fc = nn.Linear(d_model, vocab_size)
+        self.head = nn.Linear(d_model, vocab_size)
 
     def forward(self, x, mask=None):
         x = self.encoder(x, mask=mask)
         x = self.norm(x)
-        x = self.fc(x) # For clarity, tied-embedding is not implemented
+        x = self.head(x) # For clarity, tied-embedding is not implemented
         return x

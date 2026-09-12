@@ -39,20 +39,20 @@ class VanillaTransformer(nn.Module, PyTorchModelHubMixin):
         dropout=0.1,
     ):
         super().__init__()
-        self.embedding = nn.Embedding(vocab_size, d_model)
+        self.embed = nn.Embedding(vocab_size, d_model)
         self.pe = SinusoidalPositionalEmbedding(d_model, max_len)
         self.dropout = nn.Dropout(dropout)
         self.transformer_layers = nn.ModuleList([
             VanillaTransformerLayer(d_model, n_heads, d_ff, dropout, is_causal=True)
             for _ in range(n_layers)
         ])
-        self.fc = nn.Linear(d_model, vocab_size)
+        self.head = nn.Linear(d_model, vocab_size)
 
     def forward(self, x, mask=None):
-        x = self.embedding(x)
+        x = self.embed(x)
         x = self.pe(x)
         x = self.dropout(x)
         for layer in self.transformer_layers:
             x = layer(x, mask=mask)
-        x = self.fc(x)
+        x = self.head(x)
         return x
