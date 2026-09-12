@@ -14,7 +14,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.accelerator import current_accelerator
 from torchdata.stateful_dataloader import StatefulDataLoader
 from transformers import get_cosine_schedule_with_warmup
-from muon import MuonWithAuxAdam, SingleDeviceMuonWithAuxAdam
+from automuon import get_muon_and_adam
 from safetensors.torch import save_file
 import wandb
 from dotenv import load_dotenv
@@ -26,6 +26,7 @@ MODULE_MODELS = "dlscratch.models"
 FNAME_STATE = "state.pth"
 FNAME_MODEL = "model.safetensors"
 CPU = torch.device("cpu")
+EXCLUDE_MUON_LABELS = ["pe", "embed", "head", "norm"]
 
 load_dotenv()
 
@@ -58,9 +59,19 @@ class Pipeline(ABC):
             self.model = DDP(self.model, device_ids=[self.local_rank])
         if self.device.type == "cuda":
             self.model = torch.compile(self.model)
-        self.optimizer = self._get_optimizer()
-        self.scheduler = get_cosine_schedule_with_warmup(
-            self.optimizer,
+        self.optimizer_muon, self.optimizer_adam = get_muon_and_adam(
+            self.model.named_parameters(),
+            muon_args=self.config.train.muon,
+            adam_args=self.config.train.adam,
+            rule=lambda name, _: all([label not in name for label in EXCLUDE_MUON_LABELS]),
+        )
+        self.scheduler_muon = get_cosine_schedule_with_warmup(
+            self.optimizer_muon,
+            num_warmup_steps=self.warmup_steps,
+            num_training_steps=self.scheduler_steps,
+        )
+        self.scheduler_adam = get_cosine_schedule_with_warmup(
+            self.optimizer_adam,
             num_warmup_steps=self.warmup_steps,
             num_training_steps=self.scheduler_steps,
         )
@@ -114,14 +125,18 @@ class Pipeline(ABC):
                 loss_scaled.backward()
 
                 if now.is_updating_step:
-                    self.scaler.unscale_(self.optimizer)
+                    self.scaler.unscale_(self.optimizer_muon)
+                    self.scaler.unscale_(self.optimizer_adam)
                     torch.nn.utils.clip_grad_norm_(
                         self.model.parameters(), self.max_grad_norm
                     )
-                    self.scaler.step(self.optimizer)
+                    self.scaler.step(self.optimizer_muon)
+                    self.scaler.step(self.optimizer_adam)
                     self.scaler.update()
-                    self.optimizer.zero_grad()
-                    self.scheduler.step()
+                    self.optimizer_muon.zero_grad()
+                    self.optimizer_adam.zero_grad()
+                    self.scheduler_muon.step()
+                    self.scheduler_adam.step()
 
                 if now.is_logging_step:
                     self._logging({ "loss": loss.item() })
@@ -241,40 +256,14 @@ class Pipeline(ABC):
     def _load_state_dict(self):
         if state_dict := self.state_dict:
             self.model.load_state_dict(state_dict["model"])
-            self.optimizer.load_state_dict(state_dict["optimizer"])
-            self.scheduler.load_state_dict(state_dict["scheduler"])
+            self.optimizer_muon.load_state_dict(state_dict["optimizer_muon"])
+            self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
+            self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
+            self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
             self.scaler.load_state_dict(state_dict["scaler"])
             self.train_loader.load_state_dict(state_dict["train_loader"])
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
-
-    def _get_optimizer(self):
-        params_adam = []
-        params_muon = []
-
-        for name, parameter in self.model.named_parameters():
-            if (parameter.ndim >= 2) and "transformer_layers." in name:
-                params_muon.append(parameter)
-            else:
-                params_adam.append(parameter)
-
-        if self.is_dist:
-            cls_optimizer = MuonWithAuxAdam
-        else:
-            cls_optimizer = SingleDeviceMuonWithAuxAdam
-
-        if params_muon:
-            optimizer = cls_optimizer([
-                dict(params=params_muon, use_muon=True, **self.config.train.muon),
-                dict(params=params_adam, use_muon=False, **self.config.train.adam),
-            ])
-        else:
-            optimizer = torch.optim.AdamW(
-                params_adam + params_muon,
-                **self.config.train.adam,
-            )
-
-        return optimizer
 
     def _get_dataloader(self, test_stream):
         ds_train, ds_test, get_ds_func = self.get_dataset(test_stream)
@@ -344,8 +333,10 @@ class Pipeline(ABC):
             "model": correct_model_state_dict,
             "now_steps": self.now_steps,
             "config": self.config.asdict(),
-            "optimizer": self.optimizer.state_dict(),
-            "scheduler": self.scheduler.state_dict(),
+            "optimizer_muon": self.optimizer_muon.state_dict(),
+            "optimizer_adam": self.optimizer_adam.state_dict(),
+            "scheduler_muon": self.scheduler_muon.state_dict(),
+            "scheduler_adam": self.scheduler_adam.state_dict(),
             "scaler": self.scaler.state_dict(),
             "train_loader": self.train_loader.state_dict(),
             "wandb_id": self.wandb_run.id,

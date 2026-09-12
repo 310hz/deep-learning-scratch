@@ -256,6 +256,18 @@ wheels = [
 ]
 
 [[package]]
+name = "automuon"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "torch" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/57/a4/98db7cbfcb1761d1fa459ef473d117a6b326512110cddf873673637354b0/automuon-0.1.0.tar.gz", hash = "sha256:c0207c77bbfa1f39640d17ee1bb4f5f366f3b7d852947f45a5581353cd236611", size = 28289, upload-time = "2026-09-12T01:27:52.123Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/c1/d853999224df5c1b64654c00d9f9e354a0456274effd70723dab5448375d/automuon-0.1.0-py3-none-any.whl", hash = "sha256:762012fcfe96fbab20ab6d8780d8af0d5836f67e085972ebeb2069701dcfcbd5", size = 5954, upload-time = "2026-09-12T01:27:50.62Z" },
+]
+
+[[package]]
 name = "babel"
 version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -625,11 +637,11 @@ name = "dlscratch"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "automuon" },
     { name = "dacite" },
     { name = "datasets" },
     { name = "jupyter" },
     { name = "lightning" },
-    { name = "muon-optimizer" },
     { name = "python-dotenv" },
     { name = "safetensors" },
     { name = "sentencepiece" },
@@ -650,11 +662,11 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "automuon", specifier = ">=0.1.0" },
     { name = "dacite", specifier = ">=1.9.2" },
     { name = "datasets", specifier = ">=4.2.0" },
     { name = "jupyter", specifier = ">=1.1.1" },
     { name = "lightning", specifier = ">=2.6.5" },
-    { name = "muon-optimizer", specifier = ">=0.1.0" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "safetensors", specifier = ">=0.6.2" },
     { name = "sentencepiece", specifier = ">=0.2.1" },
@@ -1752,15 +1764,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/7f/74/d2c27e03cb84251dfe7249b8e82923643c6d48fa4883b9476b025e7dc7eb/multiprocess-0.70.19-py313-none-any.whl", hash = "sha256:8d5eb4ec5017ba2fab4e34a747c6d2c2b6fecfe9e7236e77988db91580ada952", size = 156414, upload-time = "2026-01-19T06:47:35.915Z" },
     { url = "https://files.pythonhosted.org/packages/a0/61/af9115673a5870fd885247e2f1b68c4f1197737da315b520a91c757a861a/multiprocess-0.70.19-py314-none-any.whl", hash = "sha256:e8cc7fbdff15c0613f0a1f1f8744bef961b0a164c0ca29bdff53e9d2d93c5e5f", size = 160318, upload-time = "2026-01-19T06:47:37.497Z" },
     { url = "https://files.pythonhosted.org/packages/7e/82/69e539c4c2027f1e1697e09aaa2449243085a0edf81ae2c6341e84d769b6/multiprocess-0.70.19-py39-none-any.whl", hash = "sha256:0d4b4397ed669d371c81dcd1ef33fd384a44d6c3de1bd0ca7ac06d837720d3c5", size = 133477, upload-time = "2026-01-19T06:47:38.619Z" },
-]
-
-[[package]]
-name = "muon-optimizer"
-version = "0.1.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/02/8e/753080860c9c0f5333bfe20ebb194f293af77274cfaf3f2bd999511ecf6e/muon_optimizer-0.1.0.tar.gz", hash = "sha256:65c50441f29b7248e586383d371262eb9062653e820b11143c81a7a10ba48da7", size = 6563, upload-time = "2025-05-25T23:27:40.518Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e8/e7/ae0b654bb12f7dfeb688852695e3c54d9ce0ac51e6fdcbeebe8b8d95c0f1/muon_optimizer-0.1.0-py3-none-any.whl", hash = "sha256:4b8e22e7c1a8e73c254c8f6941128ad490af1aba883d4eec0c7f0b8e2f330735", size = 7091, upload-time = "2025-05-25T23:27:39.039Z" },
 ]
 
 [[package]]
