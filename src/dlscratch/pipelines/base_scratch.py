@@ -92,6 +92,7 @@ class Pipeline(ABC):
             self.wandb_run = wandb.init(
                 project=os.getenv("WANDB_PROJECT_NAME"),
                 group=self.config.task.name,
+                tags=[self.config.model.name, self.config.task.name],
                 name=self.config.train.wandb_run or name_default,
                 id=self.wandb_id,
                 config=self.config,
