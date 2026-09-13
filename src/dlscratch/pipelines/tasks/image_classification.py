@@ -42,7 +42,11 @@ class ImageClassificationPipeline(Pipeline):
             streaming=test_stream,
             token=os.getenv("HF_TOKEN")
         )
-        return ds_train, ds_test, ImageDataset
+        ds_train = self.shard_dataset(ds_train, shuffle=True)
+        ds_test = self.shard_dataset(ds_test)
+        ds_train = ImageDataset(ds_train)
+        ds_test = ImageDataset(ds_test)
+        return ds_train, ds_test
 
     def get_metrics(self, prefix=""):
         return NamedMetric({

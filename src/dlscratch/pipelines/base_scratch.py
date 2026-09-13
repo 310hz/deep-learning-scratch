@@ -32,7 +32,7 @@ load_dotenv()
 
 
 class Pipeline(ABC):
-    def _init__(self, config):
+    def __init__(self, config):
         self.config = config
 
     def train(
@@ -233,30 +233,28 @@ class Pipeline(ABC):
         return model
 
     def get_dataloader(self, test_stream):
-        ds_train, ds_test, get_ds_func = self.get_dataset(test_stream)
-        ds_train = ds_train.shuffle(buffer_size=10000, seed=self.seed)
-
-        if (self.world_size >= 2) and (self.global_rank is not None):
-            ds_train = ds_train.shard(
-                num_shards=self.world_size,
-                index=self.global_rank,
-            )
-            ds_test = ds_test.shard(
-                num_shards=self.world_size,
-                index=self.global_rank,
-            )
-
+        ds_train, ds_test = self.get_dataset(test_stream)
         train_loader = StatefulDataLoader(
-            get_ds_func(ds_train),
+            ds_train,
             batch_size=self.config.train.batch_size,
             pin_memory=True,
         )
         test_loader = StatefulDataLoader(
-            get_ds_func(ds_test),
+            ds_test,
             batch_size=self.config.train.batch_size,
             pin_memory=True,
         )
         return train_loader, test_loader
+
+    def shard_dataset(self, dataset, shuffle=False): # for use by subclasses
+        if shuffle:
+            dataset = dataset.shuffle(buffer_size=10000, seed=self.seed)
+        if (self.world_size >= 2) and (self.global_rank is not None):
+            dataset = dataset.shard(
+                num_shards=self.world_size,
+                index=self.global_rank,
+            )
+        return dataset
 
     def load_state_dict(self):
         if state_dict := self.state_dict:
@@ -271,7 +269,7 @@ class Pipeline(ABC):
             self.wandb_id = state_dict["wandb_id"]
 
     def set_wandb(self):
-        if self.fabric.is_global_zero:
+        if self.is_master:
             name_default = (
                 f"[{self.config.model.name}] "
                 f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"

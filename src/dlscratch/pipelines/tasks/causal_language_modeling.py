@@ -61,8 +61,11 @@ class CausalLanguageModelingPipeline(Pipeline):
             split="test",
             streaming=test_stream,
         )
-        get_ds_func = lambda ds: TextDataset(ds, tokenizer, max_len)
-        return ds_train, ds_test, get_ds_func
+        ds_train = self.shard_dataset(ds_train, shuffle=True)
+        ds_test = self.shard_dataset(ds_test)
+        ds_train = TextDataset(ds_train,tokenizer, max_len)
+        ds_test = TextDataset(ds_test, tokenizer, max_len)
+        return ds_train, ds_test
 
     def get_metrics(self, prefix=""):
         return NamedMetric({
@@ -148,5 +151,6 @@ class CausalLanguageModelingNanoPipeline(CausalLanguageModelingPipeline):
             "globis-university/aozorabunko-clean",
             split="train[:10]",
         )
-        get_ds_func = lambda ds: TextDataset(ds, tokenizer, max_len)
-        return ds_train, ds_test, get_ds_func
+        ds_train = TextDataset(ds_train, tokenizer, max_len)
+        ds_test = TextDataset(ds_test, tokenizer, max_len)
+        return ds_train, ds_test
