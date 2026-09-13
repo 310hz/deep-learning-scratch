@@ -45,11 +45,9 @@ class Pipeline(ABC):
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
         self.seed = seed
-
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self._setup_checkpoint(dpath_ckpt)
         self._setup_train()
-
         if self.is_master:
             print("Training started.", flush=True)
 
@@ -83,22 +81,7 @@ class Pipeline(ABC):
             dtype=torch.bfloat16,
         )
         self._load_state_dict()
-
-        if self.is_master:
-            name_default = (
-                f"[{self.config.model.name}] "
-                f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
-            )
-            self.wandb_run = wandb.init(
-                project=os.getenv("WANDB_PROJECT_NAME"),
-                group=self.config.task.name,
-                tags=[self.config.model.name, self.config.task.name],
-                name=self.config.train.wandb_run or name_default,
-                id=self.wandb_id,
-                config=self.config,
-                resume="allow",
-            )
-
+        self._set_wandb()
         self._show_train_info()
 
         self.model.train()
@@ -187,11 +170,22 @@ class Pipeline(ABC):
         pass
 
 
-    def _get_model(self):
-        cls = getattr(import_module(f"{MODULE_MODELS}"), self.config.model.name)
-        arch = self.config.model.arch or {}
-        model = cls(**arch)
-        return model
+    def _setup_checkpoint(self, dpath_ckpt):
+        if dpath_ckpt is None:
+            datestr = self.start_time.strftime("%Y%m%d_%H%M%S")
+            dpath_ckpt = DPATH_CHECKPOINTS / datestr
+            dpath_ckpt.mkdir(parents=True, exist_ok=True)
+            self.state_dict = None
+            self.resume = False
+        else:
+            dpath_ckpt = Path(dpath_ckpt)
+            assert dpath_ckpt.exists(),\
+                f"The checkpoint directory {dpath_ckpt} does not exist."
+
+            latest_ckpt = dpath_ckpt / FNAME_STATE
+            self.state_dict = torch.load(latest_ckpt, map_location=CPU)
+            self.resume = True
+        self.dpath_ckpt = dpath_ckpt
 
     def _setup_train(self):
         ct = self.config.train # alias
@@ -226,45 +220,11 @@ class Pipeline(ABC):
             self.device = current_accelerator(check_available=True) or CPU
         self.is_master = self.global_rank == 0
 
-    def _show_train_info(self):
-        if self.is_master:
-            n_params = sum(p.numel() for p in self.model.parameters())
-            print(f"Model: {self.config.model.name}")
-            print(f"Number of parameters: {n_params:,}")
-            print(f"Number of devices: {self.world_size}")
-            if self.resume:
-                print(f"Resumed from checkpoint at {self.dpath_ckpt}")
-            else:
-                print(f"Checkpoints will be saved to {self.dpath_ckpt}")
-
-    def _setup_checkpoint(self, dpath_ckpt):
-        if dpath_ckpt is None:
-            datestr = self.start_time.strftime("%Y%m%d_%H%M%S")
-            dpath_ckpt = DPATH_CHECKPOINTS / datestr
-            dpath_ckpt.mkdir(parents=True, exist_ok=True)
-            self.state_dict = None
-            self.resume = False
-        else:
-            dpath_ckpt = Path(dpath_ckpt)
-            assert dpath_ckpt.exists(),\
-                f"The checkpoint directory {dpath_ckpt} does not exist."
-
-            latest_ckpt = dpath_ckpt / FNAME_STATE
-            self.state_dict = torch.load(latest_ckpt, map_location=CPU)
-            self.resume = True
-        self.dpath_ckpt = dpath_ckpt
-
-    def _load_state_dict(self):
-        if state_dict := self.state_dict:
-            self.model.load_state_dict(state_dict["model"])
-            self.optimizer_muon.load_state_dict(state_dict["optimizer_muon"])
-            self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
-            self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
-            self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
-            self.scaler.load_state_dict(state_dict["scaler"])
-            self.train_loader.load_state_dict(state_dict["train_loader"])
-            self.now_steps = state_dict["now_steps"]
-            self.wandb_id = state_dict["wandb_id"]
+    def _get_model(self):
+        cls = getattr(import_module(f"{MODULE_MODELS}"), self.config.model.name)
+        arch = self.config.model.arch or {}
+        model = cls(**arch)
+        return model
 
     def _get_dataloader(self, test_stream):
         ds_train, ds_test, get_ds_func = self.get_dataset(test_stream)
@@ -292,6 +252,45 @@ class Pipeline(ABC):
         )
         return train_loader, test_loader
 
+    def _load_state_dict(self):
+        if state_dict := self.state_dict:
+            self.model.load_state_dict(state_dict["model"])
+            self.optimizer_muon.load_state_dict(state_dict["optimizer_muon"])
+            self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
+            self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
+            self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
+            self.scaler.load_state_dict(state_dict["scaler"])
+            self.train_loader.load_state_dict(state_dict["train_loader"])
+            self.now_steps = state_dict["now_steps"]
+            self.wandb_id = state_dict["wandb_id"]
+
+    def _set_wandb(self):
+        if self.fabric.is_global_zero:
+            name_default = (
+                f"[{self.config.model.name}] "
+                f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
+            )
+            self.wandb_run = wandb.init(
+                project=os.getenv("WANDB_PROJECT_NAME"),
+                group=self.config.task.name,
+                tags=[self.config.model.name, self.config.task.name],
+                name=self.config.train.wandb_run or name_default,
+                id=self.wandb_id,
+                config=self.config,
+                resume="allow",
+            )
+
+    def _show_train_info(self):
+        if self.is_master:
+            n_params = sum(p.numel() for p in self.model.parameters())
+            print(f"Model: {self.config.model.name}")
+            print(f"Number of parameters: {n_params:,}")
+            print(f"Number of devices: {self.world_size}")
+            if self.resume:
+                print(f"Resumed from checkpoint at {self.dpath_ckpt}")
+            else:
+                print(f"Checkpoints will be saved to {self.dpath_ckpt}")
+
     def _check_now(self):
         is_last = self.now_steps >= self.total_steps
         if is_last:
@@ -315,6 +314,20 @@ class Pipeline(ABC):
             is_saving_step=is_saving_step,
         )
         return now
+
+    def _logging(self, data: dict):
+        if self.is_master:
+            self.wandb_run.log(data, step=self.now_steps)
+            self._save_checkpoint()
+
+    @torch.no_grad()
+    def _evaluate(self):
+        metrics = self.get_metrics(prefix="test/")
+        for batch in self.test_loader:
+            predicts, targets = self.forward(batch)
+            metrics.update(predicts, targets)
+        result = metrics.compute()
+        return result
 
     def _save_checkpoint(self, snapshot=False):
         model_state_dict = self.model.state_dict()
@@ -348,17 +361,3 @@ class Pipeline(ABC):
             fname_snapshot = f"{self.now_steps:0{len(str(self.total_steps))}d}.pth"
             fpath_snapshot = self.dpath_ckpt / fname_snapshot
             torch.save(state_dict, fpath_snapshot)
-
-    def _logging(self, data: dict):
-        if self.is_master:
-            self.wandb_run.log(data, step=self.now_steps)
-            self._save_checkpoint()
-
-    @torch.no_grad()
-    def _evaluate(self):
-        metrics = self.get_metrics(prefix="test/")
-        for batch in self.test_loader:
-            predicts, targets = self.forward(batch)
-            metrics.update(predicts, targets)
-        result = metrics.compute()
-        return result
