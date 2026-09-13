@@ -46,6 +46,7 @@ class Pipeline(ABC):
             accelerator=accelerator,
             devices=devices,
             strategy=strategy,
+            precision="bf16-mixed",
         )
         self.fabric.launch()
 
@@ -80,7 +81,6 @@ class Pipeline(ABC):
             num_warmup_steps=self.warmup_steps,
             num_training_steps=self.scheduler_steps,
         )
-        self.scaler = torch.amp.GradScaler()
         self.train_loader, self.test_loader = self.get_dataloader(test_stream)
         self.metrics = self.get_metrics(prefix="train/")
         self.now_steps = 0
@@ -117,18 +117,12 @@ class Pipeline(ABC):
                     predicts, targets = self.forward(batch)
                     self.metrics.update(predicts, targets)
                     loss = self.loss_fn(predicts, targets)
-                loss_scaled = self.scaler.scale(loss / self.grad_accum_steps)
-                self.fabric.backward(loss_scaled)
+                self.fabric.backward(loss / self.grad_accum_steps)
 
                 if now.is_updating_step:
-                    self.scaler.unscale_(self.optimizer_muon)
-                    self.scaler.unscale_(self.optimizer_adam)
                     torch.nn.utils.clip_grad_norm_(
                         self.model.parameters(), self.max_grad_norm
                     )
-                    self.scaler.step(self.optimizer_muon)
-                    self.scaler.step(self.optimizer_adam)
-                    self.scaler.update()
                     self.optimizer_muon.zero_grad()
                     self.optimizer_adam.zero_grad()
                     self.scheduler_muon.step()
@@ -248,7 +242,6 @@ class Pipeline(ABC):
             self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
             self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
             self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
-            self.scaler.load_state_dict(state_dict["scaler"])
             self.train_loader.load_state_dict(state_dict["train_loader"])
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
@@ -338,7 +331,6 @@ class Pipeline(ABC):
             "optimizer_adam": self.optimizer_adam.state_dict(),
             "scheduler_muon": self.scheduler_muon.state_dict(),
             "scheduler_adam": self.scheduler_adam.state_dict(),
-            "scaler": self.scaler.state_dict(),
             "train_loader": self.train_loader.state_dict(),
             "wandb_id": self.wandb_run.id,
         }
