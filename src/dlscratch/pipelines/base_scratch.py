@@ -49,8 +49,6 @@ class Pipeline(ABC):
         self._setup_checkpoint(dpath_ckpt)
         self._setup_config()
         self._setup_device()
-        self.now_steps = 0
-        self.wandb_id = None
 
         if self.is_master:
             print("Training started.", flush=True)
@@ -86,6 +84,9 @@ class Pipeline(ABC):
             device_type=self.device.type,
             dtype=torch.bfloat16,
         )
+        self.now_steps = 0
+        self.wandb_id = None
+
         self._load_state_dict()
         self._set_wandb()
         self._show_train_info()
