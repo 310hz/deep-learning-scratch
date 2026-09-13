@@ -16,7 +16,6 @@ from torchdata.stateful_dataloader import StatefulDataLoader
 from transformers import get_cosine_schedule_with_warmup
 from datasets.distributed import split_dataset_by_node
 from automuon import get_muon_and_adam
-from safetensors.torch import save_file
 import wandb
 from dotenv import load_dotenv
 from tqdm import tqdm
@@ -25,7 +24,6 @@ from tqdm import tqdm
 DPATH_CHECKPOINTS = Path("checkpoints")
 MODULE_MODELS = "dlscratch.models"
 FNAME_STATE = "state.pth"
-FNAME_MODEL = "model.safetensors"
 CPU = torch.device("cpu")
 EXCLUDE_MUON_LABELS = ["pe", "embed", "head", "norm"]
 
@@ -346,8 +344,6 @@ class Pipeline(ABC):
                 # If the model is wrapped with `DDP`,
                 # "module." is appended to the key
             correct_model_state_dict[key] = value
-
-        save_file(correct_model_state_dict, self.dpath_ckpt / FNAME_MODEL)
 
         state_dict = {
             "model": correct_model_state_dict,
