@@ -312,31 +312,19 @@ class Pipeline(ABC):
         return result
 
     def save_checkpoint(self, snapshot=False):
-        model_state_dict = self.model.state_dict()
-        correct_model_state_dict = OrderedDict()
-        for key, value in model_state_dict.items():
-            key = key.replace("_orig_mod.", "")
-                # If the model is wrapped with `torch.compile`,
-                # "_orig_mod." is appended to the key
-            key = key.replace("module.", "")
-                # If the model is wrapped with `DDP`,
-                # "module." is appended to the key
-            correct_model_state_dict[key] = value
-
-        state_dict = {
-            "model": correct_model_state_dict,
-            "now_steps": self.now_steps,
-            "config": self.config.asdict(),
-            "optimizer_muon": self.optimizer_muon.state_dict(),
-            "optimizer_adam": self.optimizer_adam.state_dict(),
+        state = {
+            "model": self.model,
+            "optimizer_muon": self.optimizer_muon,
+            "optimizer_adam": self.optimizer_adam,
             "scheduler_muon": self.scheduler_muon.state_dict(),
             "scheduler_adam": self.scheduler_adam.state_dict(),
+            "now_steps": self.now_steps,
+            "config": self.config.asdict(),
             "train_loader": self.train_loader.state_dict(),
             "wandb_id": self.wandb_run.id,
         }
-        torch.save(state_dict, self.dpath_ckpt / FNAME_STATE)
+        self.fabric.save(self.dpath_ckpt / FNAME_STATE, state)
 
         if snapshot:
-            fname_snapshot = f"{self.now_steps:0{len(str(self.total_steps))}d}.pth"
-            fpath_snapshot = self.dpath_ckpt / fname_snapshot
-            torch.save(state_dict, fpath_snapshot)
+            fname = f"{self.now_steps:0{len(str(self.total_steps))}d}.pth"
+            self.fabric.save(self.dpath_ckpt / fname, state)
