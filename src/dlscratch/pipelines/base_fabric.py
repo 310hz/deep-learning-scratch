@@ -5,15 +5,14 @@ from zoneinfo import ZoneInfo
 from abc import ABC, abstractmethod
 from importlib import import_module
 from collections import OrderedDict
-import contextlib
 from types import SimpleNamespace
 
 import torch
-import torch.distributed as dist
-from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.accelerator import current_accelerator
 from torchdata.stateful_dataloader import StatefulDataLoader
+from lightning.fabric import Fabric
 from transformers import get_cosine_schedule_with_warmup
+from datasets.distributed import split_dataset_by_node
 from automuon import get_muon_and_adam
 from safetensors.torch import save_file
 import wandb
@@ -40,32 +39,36 @@ class Pipeline(ABC):
         dpath_ckpt=None,
         seed=0,
         test_stream=False,
+        accelerator="auto",
+        devices="auto",
+        strategy="auto",
         **kwargs, # for fabric compatibility
     ):
-        torch.manual_seed(seed)
-        torch.cuda.manual_seed(seed)
+        self.fabric = Fabric(
+            accelerator=accelerator,
+            devices=devices,
+            strategy=strategy,
+        )
+        self.fabric.launch()
+
+        self.fabric.seed_everything(seed)
         self.seed = seed
+        self.is_master = self.fabric.is_global_zero
+
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
-        self._setup_checkpoint(dpath_ckpt)
-        self._setup_config()
-        self._setup_device()
-        self.now_steps = 0
-        self.wandb_id = None
+        self.setup_checkpoint(dpath_ckpt)
+        self.setup_config()
 
-        if self.is_master:
-            print("Training started.", flush=True)
+        self.fabric.print("Training started.")
 
-        self.model = self._get_model()
-        self.model = self.model.to(self.device)
-        if self.is_dist:
-            self.model = DDP(self.model, device_ids=[self.local_rank])
-        if self.device.type == "cuda":
+        self.model = self.get_model()
+        if self.fabric.device.type == "cuda":
             self.model = torch.compile(self.model)
         self.optimizer_muon, self.optimizer_adam = get_muon_and_adam(
             self.model.named_parameters(),
             muon_args=self.config.train.muon,
             adam_args=self.config.train.adam,
-            rule=lambda name, _: (
+            rule=lambda name, param: (
                 all([label not in name for label in EXCLUDE_MUON_LABELS])
             ),
         )
@@ -80,15 +83,22 @@ class Pipeline(ABC):
             num_training_steps=self.scheduler_steps,
         )
         self.scaler = torch.amp.GradScaler()
-        self.train_loader, self.test_loader = self._get_dataloader(test_stream)
+        self.train_loader, self.test_loader = self.get_dataloader(test_stream)
         self.metrics = self.get_metrics(prefix="train/")
-        self.context_autocast = torch.autocast(
-            device_type=self.device.type,
-            dtype=torch.bfloat16,
+        self.now_steps = 0
+        self.wandb_id = None
+
+        self.load_state_dict()
+
+        self.model, self.optimizer_muon, self.optimizer_adam = self.fabric.setup(
+            self.model, self.optimizer_muon, self.optimizer_adam
         )
-        self._load_state_dict()
-        self._set_wandb()
-        self._show_train_info()
+        self.train_loader, self.test_loader = self.fabric.setup_dataloaders(
+            self.train_loader, self.test_loader
+        )
+
+        self.set_wandb()
+        self.show_train_info()
 
         self.model.train()
         is_running = True
@@ -100,19 +110,17 @@ class Pipeline(ABC):
             for batch in self.train_loader:
                 pbar.update()
                 self.now_steps += 1
-                now = self._check_now()
+                now = self.check_now()
 
-                if (not now.is_updating_step) and self.is_dist:
-                    context_nosync = self.model.no_sync()
-                else:
-                    context_nosync = contextlib.nullcontext()
-
-                with context_nosync, self.context_autocast:
+                with self.fabric.no_backward_sync(
+                    self.model,
+                    enabled=not now.is_updating_step
+                ):
                     predicts, targets = self.forward(batch)
                     self.metrics.update(predicts, targets)
                     loss = self.loss_fn(predicts, targets)
                 loss_scaled = self.scaler.scale(loss / self.grad_accum_steps)
-                loss_scaled.backward()
+                self.fabric.backward(loss_scaled)
 
                 if now.is_updating_step:
                     self.scaler.unscale_(self.optimizer_muon)
@@ -129,30 +137,30 @@ class Pipeline(ABC):
                     self.scheduler_adam.step()
 
                 if now.is_logging_step:
-                    self._logging({ "loss": loss.item() })
-                    self._logging(self.metrics.compute())
+                    self.logging({ "loss": loss.item() })
+                    self.logging(self.metrics.compute())
 
                 if now.is_evaluating_step:
                     self.model.eval()
-                    self._logging(self._evaluate())
+                    self.logging(self.evaluate())
                     self.model.train()
 
                 if now.is_saving_step:
                     if self.is_master:
-                        self._save_checkpoint(snapshot=True)
+                        self.save_checkpoint(snapshot=True)
 
                 if now.is_last:
                     is_running = False
                     break
 
-        if self.is_master:
-            print("Training finished.", flush=True)
+        self.fabric.print("Training finished.")
+        if self.fabric.is_global_zero:
             self.wandb_run.finish()
 
 
     def setup_inference(self, params=None):
         self.device = current_accelerator(check_available=True) or CPU
-        self.model = self._get_model()
+        self.model = self.get_model()
         self.model = self.model.to(self.device)
         if params:
             self.model.load_state_dict(params)
@@ -176,7 +184,7 @@ class Pipeline(ABC):
         pass
 
 
-    def _setup_checkpoint(self, dpath_ckpt):
+    def setup_checkpoint(self, dpath_ckpt):
         if dpath_ckpt is None:
             datestr = self.start_time.strftime("%Y%m%d_%H%M%S")
             dpath_ckpt = DPATH_CHECKPOINTS / datestr
@@ -193,7 +201,7 @@ class Pipeline(ABC):
             self.resume = True
         self.dpath_ckpt = dpath_ckpt
 
-    def _setup_config(self):
+    def setup_config(self):
         ct = self.config.train # alias
         self.total_steps = ct.total_steps
         self.grad_accum_steps = ct.grad_accum_steps
@@ -204,60 +212,38 @@ class Pipeline(ABC):
         self.eval_interval = ct.eval_interval
         self.save_interval = ct.save_interval
 
-    def _setup_device(self):
-        self.is_dist = (
-            dist.is_available()
-            and torch.cuda.is_available()
-            and int(os.getenv("WORLD_SIZE", 0)) > 1
-        )
-        if self.is_dist:
-            self.local_rank = int(os.getenv("LOCAL_RANK"))
-            self.global_rank = int(os.getenv("RANK"))
-            torch.accelerator.set_device_index(self.local_rank)
-            acc = torch.accelerator.current_accelerator()
-            backend = torch.distributed.get_default_backend_for_device(acc)
-            dist.init_process_group(backend)
-            self.world_size = dist.get_world_size()
-            self.device = torch.device(self.local_rank)
-        else:
-            self.world_size = 1
-            self.global_rank = 0
-            self.device = current_accelerator(check_available=True) or CPU
-        self.is_master = self.global_rank == 0
-
-    def _get_model(self):
+    def get_model(self):
         cls = getattr(import_module(f"{MODULE_MODELS}"), self.config.model.name)
         arch = self.config.model.arch or {}
         model = cls(**arch)
         return model
 
-    def _get_dataloader(self, test_stream):
-        ds_train, ds_test, get_ds_func = self.get_dataset(test_stream)
-        ds_train = ds_train.shuffle(buffer_size=10000, seed=self.seed)
-
-        if (self.world_size >= 2) and (self.global_rank is not None):
-            ds_train = ds_train.shard(
-                num_shards=self.world_size,
-                index=self.global_rank,
-            )
-            ds_test = ds_test.shard(
-                num_shards=self.world_size,
-                index=self.global_rank,
-            )
-
+    def get_dataloader(self, test_stream):
+        ds_train, ds_test = self.get_dataset(test_stream)
         train_loader = StatefulDataLoader(
-            get_ds_func(ds_train),
+            ds_train,
             batch_size=self.config.train.batch_size,
             pin_memory=True,
         )
         test_loader = StatefulDataLoader(
-            get_ds_func(ds_test),
+            ds_test,
             batch_size=self.config.train.batch_size,
             pin_memory=True,
         )
         return train_loader, test_loader
 
-    def _load_state_dict(self):
+    def partition_dataset(self, dataset, shuffle=False): # for use by subclasses
+        if shuffle:
+            dataset = dataset.shuffle(buffer_size=10000, seed=self.seed)
+        if (self.world_size >= 2) and (self.global_rank is not None):
+            dataset = split_dataset_by_node(
+                dataset,
+                rank=self.global_rank,
+                world_size=self.world_size,
+            )
+        return dataset
+
+    def load_state_dict(self):
         if state_dict := self.state_dict:
             self.model.load_state_dict(state_dict["model"])
             self.optimizer_muon.load_state_dict(state_dict["optimizer_muon"])
@@ -269,7 +255,7 @@ class Pipeline(ABC):
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
 
-    def _set_wandb(self):
+    def set_wandb(self):
         if self.fabric.is_global_zero:
             name_default = (
                 f"[{self.config.model.name}] "
@@ -285,7 +271,7 @@ class Pipeline(ABC):
                 resume="allow",
             )
 
-    def _show_train_info(self):
+    def show_train_info(self):
         if self.is_master:
             n_params = sum(p.numel() for p in self.model.parameters())
             print(f"Model: {self.config.model.name}")
@@ -296,7 +282,7 @@ class Pipeline(ABC):
             else:
                 print(f"Checkpoints will be saved to {self.dpath_ckpt}")
 
-    def _check_now(self):
+    def check_now(self):
         is_last = self.now_steps >= self.total_steps
         if is_last:
             is_updating_step = True
@@ -320,13 +306,13 @@ class Pipeline(ABC):
         )
         return now
 
-    def _logging(self, data: dict):
+    def logging(self, data: dict):
         if self.is_master:
             self.wandb_run.log(data, step=self.now_steps)
-            self._save_checkpoint()
+            self.save_checkpoint()
 
     @torch.no_grad()
-    def _evaluate(self):
+    def evaluate(self):
         metrics = self.get_metrics(prefix="test/")
         for batch in self.test_loader:
             predicts, targets = self.forward(batch)
@@ -334,7 +320,7 @@ class Pipeline(ABC):
         result = metrics.compute()
         return result
 
-    def _save_checkpoint(self, snapshot=False):
+    def save_checkpoint(self, snapshot=False):
         model_state_dict = self.model.state_dict()
         correct_model_state_dict = OrderedDict()
         for key, value in model_state_dict.items():
