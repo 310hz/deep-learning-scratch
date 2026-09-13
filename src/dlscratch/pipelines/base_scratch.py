@@ -47,7 +47,11 @@ class Pipeline(ABC):
         self.seed = seed
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self._setup_checkpoint(dpath_ckpt)
-        self._setup_train()
+        self._setup_config()
+        self._setup_device()
+        self.now_steps = 0
+        self.wandb_id = None
+
         if self.is_master:
             print("Training started.", flush=True)
 
@@ -61,7 +65,9 @@ class Pipeline(ABC):
             self.model.named_parameters(),
             muon_args=self.config.train.muon,
             adam_args=self.config.train.adam,
-            rule=lambda name, _: all([label not in name for label in EXCLUDE_MUON_LABELS]),
+            rule=lambda name, _: (
+                all([label not in name for label in EXCLUDE_MUON_LABELS])
+            ),
         )
         self.scheduler_muon = get_cosine_schedule_with_warmup(
             self.optimizer_muon,
@@ -187,7 +193,7 @@ class Pipeline(ABC):
             self.resume = True
         self.dpath_ckpt = dpath_ckpt
 
-    def _setup_train(self):
+    def _setup_config(self):
         ct = self.config.train # alias
         self.total_steps = ct.total_steps
         self.grad_accum_steps = ct.grad_accum_steps
@@ -198,8 +204,7 @@ class Pipeline(ABC):
         self.eval_interval = ct.eval_interval
         self.save_interval = ct.save_interval
 
-        self.now_steps = 0
-        self.wandb_id = None
+    def _setup_device(self):
         self.is_dist = (
             dist.is_available()
             and torch.cuda.is_available()
