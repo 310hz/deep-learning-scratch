@@ -42,8 +42,8 @@ class ImageClassificationPipeline(Pipeline):
             streaming=test_stream,
             token=os.getenv("HF_TOKEN")
         )
-        ds_train = self.shard_dataset(ds_train, shuffle=True)
-        ds_test = self.shard_dataset(ds_test)
+        ds_train = self.partition_dataset(ds_train, shuffle=True)
+        ds_test = self.partition_dataset(ds_test)
         ds_train = ImageDataset(ds_train)
         ds_test = ImageDataset(ds_test)
         return ds_train, ds_test

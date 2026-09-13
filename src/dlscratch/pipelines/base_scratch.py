@@ -14,6 +14,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 from torch.accelerator import current_accelerator
 from torchdata.stateful_dataloader import StatefulDataLoader
 from transformers import get_cosine_schedule_with_warmup
+from datasets.distributed import split_dataset_by_node
 from automuon import get_muon_and_adam
 from safetensors.torch import save_file
 import wandb
@@ -246,13 +247,14 @@ class Pipeline(ABC):
         )
         return train_loader, test_loader
 
-    def shard_dataset(self, dataset, shuffle=False): # for use by subclasses
+    def partition_dataset(self, dataset, shuffle=False): # for use by subclasses
         if shuffle:
             dataset = dataset.shuffle(buffer_size=10000, seed=self.seed)
         if (self.world_size >= 2) and (self.global_rank is not None):
-            dataset = dataset.shard(
-                num_shards=self.world_size,
-                index=self.global_rank,
+            dataset = split_dataset_by_node(
+                dataset,
+                rank=self.global_rank,
+                world_size=self.world_size,
             )
         return dataset
 

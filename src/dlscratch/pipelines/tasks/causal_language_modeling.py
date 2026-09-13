@@ -61,8 +61,8 @@ class CausalLanguageModelingPipeline(Pipeline):
             split="test",
             streaming=test_stream,
         )
-        ds_train = self.shard_dataset(ds_train, shuffle=True)
-        ds_test = self.shard_dataset(ds_test)
+        ds_train = self.partition_dataset(ds_train, shuffle=True)
+        ds_test = self.partition_dataset(ds_test)
         ds_train = TextDataset(ds_train,tokenizer, max_len)
         ds_test = TextDataset(ds_test, tokenizer, max_len)
         return ds_train, ds_test
