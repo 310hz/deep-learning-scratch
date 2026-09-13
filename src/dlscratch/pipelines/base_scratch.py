@@ -355,6 +355,7 @@ class Pipeline(ABC):
             "scheduler_adam": self.scheduler_adam.state_dict(),
             "scaler": self.scaler.state_dict(),
             "train_loader": self.train_loader.state_dict(),
+            "now_steps": self.now_steps,
             "wandb_id": self.wandb_run.id,
         }
         torch.save(state_dict, self.dpath_ckpt / FNAME_STATE)
