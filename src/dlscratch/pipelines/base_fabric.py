@@ -10,10 +10,10 @@ import torch
 from torch.accelerator import current_accelerator
 from torchdata.stateful_dataloader import StatefulDataLoader
 from lightning.fabric import Fabric
+from lightning.fabric.loggers import WandbLogger
 from transformers import get_cosine_schedule_with_warmup
 from datasets.distributed import split_dataset_by_node
 from automuon import get_muon_and_adam
-import wandb
 from dotenv import load_dotenv
 from tqdm import tqdm
 
@@ -39,24 +39,30 @@ class Pipeline(ABC):
         accelerator="auto",
         devices="auto",
         strategy="auto",
-        **kwargs, # for fabric compatibility
     ):
+        self.setup_checkpoint(dpath_ckpt)
         self.fabric = Fabric(
             accelerator=accelerator,
             devices=devices,
             strategy=strategy,
             precision="bf16-mixed",
+            loggers=WandbLogger(
+                project=os.getenv("WANDB_PROJECT_NAME"),
+                group=self.config.task.name,
+                tags=[self.config.model.name, self.config.task.name],
+                name=self.config.train.wandb_run,
+                id=self.wandb_id,
+                config=self.config,
+                resume="allow",
+            ),
         )
         self.fabric.launch()
 
         self.fabric.seed_everything(seed)
         self.seed = seed
         self.is_master = self.fabric.is_global_zero
-
         self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
-        self.setup_checkpoint(dpath_ckpt)
         self.setup_config()
-
         self.fabric.print("Training started.")
 
         self.model = self.get_model()
@@ -82,9 +88,6 @@ class Pipeline(ABC):
         )
         self.train_loader, self.test_loader = self.get_dataloader(test_stream)
         self.metrics = self.get_metrics(prefix="train/")
-        self.now_steps = 0
-        self.wandb_id = None
-
         self.load_state_dict()
 
         self.model, self.optimizer_muon, self.optimizer_adam = self.fabric.setup(
@@ -94,9 +97,7 @@ class Pipeline(ABC):
             self.train_loader, self.test_loader
         )
 
-        self.set_wandb()
         self.show_train_info()
-
         self.model.train()
         is_running = True
         pbar = tqdm(total=self.total_steps, disable=not self.is_master)
@@ -128,13 +129,14 @@ class Pipeline(ABC):
                     self.scheduler_adam.step()
 
                 if now.is_logging_step:
-                    self.logging({ "loss": loss.item() })
+                    self.logging({ "loss": loss })
                     self.logging(self.metrics.compute())
 
                 if now.is_evaluating_step:
                     self.model.eval()
                     self.logging(self.evaluate())
                     self.model.train()
+                    self.save_checkpoint()
 
                 if now.is_saving_step:
                     if self.is_master:
@@ -145,8 +147,6 @@ class Pipeline(ABC):
                     break
 
         self.fabric.print("Training finished.")
-        if self.fabric.is_global_zero:
-            self.wandb_run.finish()
 
 
     def setup_inference(self, params=None):
@@ -180,15 +180,18 @@ class Pipeline(ABC):
             datestr = self.start_time.strftime("%Y%m%d_%H%M%S")
             dpath_ckpt = DPATH_CHECKPOINTS / datestr
             dpath_ckpt.mkdir(parents=True, exist_ok=True)
-            self.state_dict = None
+            self.now_steps = 0
+            self.wandb_id = None
             self.resume = False
         else:
             dpath_ckpt = Path(dpath_ckpt)
-            assert dpath_ckpt.exists(),\
-                f"The checkpoint directory {dpath_ckpt} does not exist."
+            self.fpath_ckpt = dpath_ckpt / FNAME_STATE
+            assert dpath_ckpt.exists(), f"The checkpoint directory {dpath_ckpt} does not exist."
+            assert self.fpath_ckpt.exists(), f"The checkpoint file {self.fpath_ckpt} does not exist."
 
-            latest_ckpt = dpath_ckpt / FNAME_STATE
-            self.state_dict = torch.load(latest_ckpt, map_location=CPU)
+            state_dict = torch.load(self.fpath_ckpt, map_location=CPU)
+            self.now_steps = state_dict["now_steps"]
+            self.wandb_id = state_dict["wandb_id"]
             self.resume = True
         self.dpath_ckpt = dpath_ckpt
 
@@ -245,22 +248,6 @@ class Pipeline(ABC):
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
 
-    def set_wandb(self):
-        if self.fabric.is_global_zero:
-            name_default = (
-                f"[{self.config.model.name}] "
-                f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
-            )
-            self.wandb_run = wandb.init(
-                project=os.getenv("WANDB_PROJECT_NAME"),
-                group=self.config.task.name,
-                tags=[self.config.model.name, self.config.task.name],
-                name=self.config.train.wandb_run or name_default,
-                id=self.wandb_id,
-                config=self.config,
-                resume="allow",
-            )
-
     def show_train_info(self):
         n_params = sum(p.numel() for p in self.model.parameters())
         self.fabric.print(f"Model: {self.config.model.name}")
@@ -296,9 +283,7 @@ class Pipeline(ABC):
         return now
 
     def logging(self, data: dict):
-        if self.is_master:
-            self.wandb_run.log(data, step=self.now_steps)
-            self.save_checkpoint()
+        self.fabric.log_dict(data, step=self.now_steps)
 
     @torch.no_grad()
     def evaluate(self):
