@@ -40,20 +40,21 @@ class Pipeline(ABC):
         strategy="auto",
     ):
         self.setup_checkpoint(dpath_ckpt)
+        self.logger = WandbLogger(
+            project=os.getenv("WANDB_PROJECT_NAME"),
+            group=self.config.task.name,
+            tags=[self.config.model.name, self.config.task.name],
+            name=self.config.train.wandb_run,
+            id=self.wandb_id,
+            config=self.config,
+            resume="allow",
+        )
         self.fabric = Fabric(
             accelerator=accelerator,
             devices=devices,
             strategy=strategy,
             precision="bf16-mixed",
-            loggers=WandbLogger(
-                project=os.getenv("WANDB_PROJECT_NAME"),
-                group=self.config.task.name,
-                tags=[self.config.model.name, self.config.task.name],
-                name=self.config.train.wandb_run,
-                id=self.wandb_id,
-                config=self.config,
-                resume="allow",
-            ),
+            loggers=self.logger,
         )
         self.fabric.launch()
 
@@ -302,8 +303,7 @@ class Pipeline(ABC):
             "scheduler_adam": self.scheduler_adam.state_dict(),
             "now_steps": self.now_steps,
             "config": self.config.asdict(),
-            "train_loader": self.train_loader.state_dict(),
-            "wandb_id": self.wandb_run.id,
+            "wandb_id": self.logger.experiment.id
         }
         self.fabric.save(self.dpath_ckpt / FNAME_STATE, state)
 
