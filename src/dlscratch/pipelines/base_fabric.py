@@ -262,15 +262,14 @@ class Pipeline(ABC):
             )
 
     def show_train_info(self):
-        if self.is_master:
-            n_params = sum(p.numel() for p in self.model.parameters())
-            print(f"Model: {self.config.model.name}")
-            print(f"Number of parameters: {n_params:,}")
-            print(f"Number of devices: {self.world_size}")
-            if self.resume:
-                print(f"Resumed from checkpoint at {self.dpath_ckpt}")
-            else:
-                print(f"Checkpoints will be saved to {self.dpath_ckpt}")
+        n_params = sum(p.numel() for p in self.model.parameters())
+        self.fabric.print(f"Model: {self.config.model.name}")
+        self.fabric.print(f"Number of parameters: {n_params:,}")
+        self.fabric.print(f"Number of devices: {self.fabric.world_size}")
+        if self.resume:
+            self.fabric.print(f"Resumed from checkpoint at {self.dpath_ckpt}")
+        else:
+            self.fabric.print(f"Checkpoints will be saved to {self.dpath_ckpt}")
 
     def check_now(self):
         is_last = self.now_steps >= self.total_steps
