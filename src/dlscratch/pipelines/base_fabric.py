@@ -17,7 +17,6 @@ from automuon import get_muon_and_adam
 from dotenv import load_dotenv
 from tqdm import tqdm
 
-
 DPATH_CHECKPOINTS = Path("checkpoints")
 MODULE_MODELS = "dlscratch.models"
 FNAME_STATE = "state.pth"
