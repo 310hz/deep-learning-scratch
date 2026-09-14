@@ -39,16 +39,10 @@ class Pipeline(ABC):
         devices="auto",
         strategy="auto",
     ):
+        self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self.setup_checkpoint(dpath_ckpt)
-        self.logger = WandbLogger(
-            project=os.getenv("WANDB_PROJECT_NAME"),
-            group=self.config.task.name,
-            tags=[self.config.model.name, self.config.task.name],
-            name=self.config.train.wandb_run,
-            id=self.wandb_id,
-            config=self.config,
-            resume="allow",
-        )
+
+        self.logger = self.get_logger()
         self.fabric = Fabric(
             accelerator=accelerator,
             devices=devices,
@@ -61,7 +55,6 @@ class Pipeline(ABC):
         self.fabric.seed_everything(seed)
         self.seed = seed
         self.is_master = self.fabric.is_global_zero
-        self.start_time = datetime.now(tz=ZoneInfo("Asia/Tokyo"))
         self.setup_config()
         self.fabric.print("Training started.")
 
@@ -194,6 +187,22 @@ class Pipeline(ABC):
             self.wandb_id = state_dict["wandb_id"]
             self.resume = True
         self.dpath_ckpt = dpath_ckpt
+
+    def get_logger(self):
+        name_default = (
+            f"[{self.config.model.name}] "
+            f"{self.start_time.strftime('%Y-%m-%d %H:%M')}"
+        )
+        logger = WandbLogger(
+            project=os.getenv("WANDB_PROJECT_NAME"),
+            group=self.config.task.name,
+            tags=[self.config.model.name, self.config.task.name],
+            name=self.config.train.wandb_run or name_default,
+            id=self.wandb_id,
+            config=self.config,
+            resume="allow",
+        )
+        return logger
 
     def setup_config(self):
         ct = self.config.train # alias
