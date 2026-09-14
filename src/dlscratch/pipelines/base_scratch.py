@@ -135,6 +135,7 @@ class Pipeline(ABC):
                     self.model.eval()
                     self.logging(self.evaluate())
                     self.model.train()
+                    self.save_checkpoint()
 
                 if now.is_saving_step:
                     if self.is_master:
@@ -321,7 +322,6 @@ class Pipeline(ABC):
     def logging(self, data: dict):
         if self.is_master:
             self.wandb_run.log(data, step=self.now_steps)
-            self.save_checkpoint()
 
     @torch.no_grad()
     def evaluate(self):
