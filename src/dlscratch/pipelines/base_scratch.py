@@ -53,10 +53,6 @@ class Pipeline(ABC):
 
         self.model = self.get_model()
         self.model = self.model.to(self.device)
-        if self.is_dist:
-            self.model = DDP(self.model, device_ids=[self.local_rank])
-        if self.device.type == "cuda":
-            self.model = torch.compile(self.model)
         self.optimizer_muon, self.optimizer_adam = get_muon_and_adam(
             self.model.named_parameters(),
             muon_args=self.config.train.muon,
@@ -86,6 +82,11 @@ class Pipeline(ABC):
         self.wandb_id = None
 
         self.load_state_dict()
+        if self.is_dist:
+            self.model = DDP(self.model, device_ids=[self.local_rank])
+        if self.device.type == "cuda":
+            self.model = torch.compile(self.model)
+
         self.set_wandb()
         self.show_train_info()
 
