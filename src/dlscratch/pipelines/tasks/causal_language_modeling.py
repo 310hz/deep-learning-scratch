@@ -30,9 +30,23 @@ class TextDataset(IterableDataset):
             while len(buf_token_ids) >= self.max_length:
                 token_ids = torch.tensor(buf_token_ids[:self.max_length])
                 seq_ids = torch.tensor(buf_seq_ids[:self.max_length])
-                yield token_ids, seq_ids,
                 buf_token_ids = buf_token_ids[self.max_length:]
                 buf_seq_ids = buf_seq_ids[self.max_length:]
+                yield token_ids, seq_ids
+
+    def state_dict(self):
+        return {
+            "ds": self.ds.state_dict(),
+            "buf_token_ids": self.buf_token_ids,
+            "buf_seq_ids": self.buf_seq_ids,
+            "seq_id": self.seq_id,
+        }
+
+    def load_state_dict(self, state):
+        self.ds.load_state_dict(state["ds"])
+        self.buf_token_ids = state["buf_token_ids"]
+        self.buf_seq_ids = state["buf_seq_ids"]
+        self.seq_id = state["seq_id"]
 
 
 class CausalLanguageModelingPipeline(Pipeline):
