@@ -18,10 +18,6 @@ class TextDataset(IterableDataset):
         self.seq_id = 0
 
     def __iter__(self):
-        self.buf_token_ids = []
-        self.buf_seq_ids = []
-        self.seq_id = 0
-
         for text in self.ds["text"]:
             ids = self.tokenizer.encode(text, add_special_tokens=False)
             ids.insert(0, self.tokenizer.bos_token_id)
