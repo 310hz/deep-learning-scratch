@@ -343,7 +343,7 @@ class Pipeline(ABC):
                 dst=0,
             )
         else:
-            train_loader_state = self.train_loader.state_dict()
+            train_loader_state = [self.train_loader.state_dict()]
 
         if not self.is_master:
             return
