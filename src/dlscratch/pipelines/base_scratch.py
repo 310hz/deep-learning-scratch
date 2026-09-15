@@ -138,8 +138,7 @@ class Pipeline(ABC):
                     self.save_checkpoint()
 
                 if now.is_saving_step:
-                    if self.is_master:
-                        self.save_checkpoint(snapshot=True)
+                    self.save_checkpoint(snapshot=True)
 
                 if now.is_last:
                     is_running = False
@@ -264,7 +263,7 @@ class Pipeline(ABC):
             self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
             self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
             self.scaler.load_state_dict(state_dict["scaler"])
-            self.train_loader.load_state_dict(state_dict["train_loader"])
+            self.train_loader.load_state_dict(state_dict["train_loader"][self.global_rank])
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
 
@@ -333,32 +332,45 @@ class Pipeline(ABC):
         return result
 
     def save_checkpoint(self, snapshot=False):
-        model_state_dict = self.model.state_dict()
-        correct_model_state_dict = OrderedDict()
-        for key, value in model_state_dict.items():
+        if self.is_dist:
+            if self.is_master:
+                train_loader_state = [None] * dist.get_world_size()
+                dist.gather_object(
+                    self.train_loader.state_dict(),
+                    train_loader_state,
+                    dst=0,
+                )
+            else:
+                return
+        else:
+            train_loader_state = self.train_loader.state_dict()
+
+        model_state = self.model.state_dict()
+        correct_model_state = OrderedDict()
+        for key, value in model_state.items():
             key = key.replace("_orig_mod.", "")
                 # If the model is wrapped with `torch.compile`,
                 # "_orig_mod." is appended to the key
             key = key.replace("module.", "")
                 # If the model is wrapped with `DDP`,
                 # "module." is appended to the key
-            correct_model_state_dict[key] = value
+            correct_model_state[key] = value
 
-        state_dict = {
-            "model": correct_model_state_dict,
+        state = {
+            "model": correct_model_state,
             "config": self.config.asdict(),
             "optimizer_muon": self.optimizer_muon.state_dict(),
             "optimizer_adam": self.optimizer_adam.state_dict(),
             "scheduler_muon": self.scheduler_muon.state_dict(),
             "scheduler_adam": self.scheduler_adam.state_dict(),
             "scaler": self.scaler.state_dict(),
-            "train_loader": self.train_loader.state_dict(),
+            "train_loader": train_loader_state,
             "now_steps": self.now_steps,
             "wandb_id": self.wandb_run.id,
         }
-        torch.save(state_dict, self.dpath_ckpt / FNAME_STATE)
+        torch.save(state, self.dpath_ckpt / FNAME_STATE)
 
         if snapshot:
             fname_snapshot = f"{self.now_steps:0{len(str(self.total_steps))}d}.pth"
             fpath_snapshot = self.dpath_ckpt / fname_snapshot
-            torch.save(state_dict, fpath_snapshot)
+            torch.save(state, fpath_snapshot)
