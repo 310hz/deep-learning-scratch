@@ -346,7 +346,6 @@ class Pipeline(ABC):
 
         state_dict = {
             "model": correct_model_state_dict,
-            "now_steps": self.now_steps,
             "config": self.config.asdict(),
             "optimizer_muon": self.optimizer_muon.state_dict(),
             "optimizer_adam": self.optimizer_adam.state_dict(),
