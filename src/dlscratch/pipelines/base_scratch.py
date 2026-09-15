@@ -264,9 +264,17 @@ class Pipeline(ABC):
             self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
             self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
             self.scaler.load_state_dict(state_dict["scaler"])
-            self.train_loader.load_state_dict(state_dict["train_loader"][self.global_rank])
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
+
+            train_loader_state = state_dict["train_loader"]
+            assert len(train_loader_state) == self.world_size, (
+                f"train_loader_state has length {len(train_loader_state)}, "
+                f"but world_size is {self.world_size}."
+            )
+            self.train_loader.load_state_dict(
+                train_loader_state[self.global_rank]
+            )
 
     def set_wandb(self):
         if self.is_master:
