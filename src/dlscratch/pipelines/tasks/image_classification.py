@@ -27,6 +27,12 @@ class ImageDataset(IterableDataset):
             imgs = self.transform(imgs)
             yield imgs, targets
 
+    def state_dict(self):
+        return self.ds.state_dict()
+
+    def load_state_dict(self, state):
+        self.ds.load_state_dict(state)
+
 
 class ImageClassificationPipeline(Pipeline):
     def get_dataset(self, test_stream=False):
