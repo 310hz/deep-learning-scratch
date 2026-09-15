@@ -13,25 +13,28 @@ class TextDataset(IterableDataset):
         self.ds = ds
         self.tokenizer = tokenizer
         self.max_length = max_length
+        self.buf_token_ids = []
+        self.buf_seq_ids = []
+        self.seq_id = 0
 
     def __iter__(self):
-        buf_token_ids = []
-        buf_seq_ids = []
-        seq_id = 0
+        self.buf_token_ids = []
+        self.buf_seq_ids = []
+        self.seq_id = 0
 
         for text in self.ds["text"]:
             ids = self.tokenizer.encode(text, add_special_tokens=False)
             ids.insert(0, self.tokenizer.bos_token_id)
 
-            buf_token_ids.extend(ids)
-            buf_seq_ids.extend([seq_id] * len(ids))
-            seq_id += 1
+            self.buf_token_ids.extend(ids)
+            self.buf_seq_ids.extend([self.seq_id] * len(ids))
+            self.seq_id += 1
 
-            while len(buf_token_ids) >= self.max_length:
-                token_ids = torch.tensor(buf_token_ids[:self.max_length])
-                seq_ids = torch.tensor(buf_seq_ids[:self.max_length])
-                buf_token_ids = buf_token_ids[self.max_length:]
-                buf_seq_ids = buf_seq_ids[self.max_length:]
+            while len(self.buf_token_ids) >= self.max_length:
+                token_ids = torch.tensor(self.buf_token_ids[:self.max_length])
+                seq_ids = torch.tensor(self.buf_seq_ids[:self.max_length])
+                self.buf_token_ids = self.buf_token_ids[self.max_length:]
+                self.buf_seq_ids = self.buf_seq_ids[self.max_length:]
                 yield token_ids, seq_ids
 
     def state_dict(self):
