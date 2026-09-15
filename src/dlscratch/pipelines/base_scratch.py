@@ -335,15 +335,18 @@ class Pipeline(ABC):
         if self.is_dist:
             if self.is_master:
                 train_loader_state = [None] * dist.get_world_size()
-                dist.gather_object(
-                    self.train_loader.state_dict(),
-                    train_loader_state,
-                    dst=0,
-                )
             else:
-                return
+                train_loader_state = None
+            dist.gather_object(
+                self.train_loader.state_dict(),
+                train_loader_state,
+                dst=0,
+            )
         else:
             train_loader_state = self.train_loader.state_dict()
+
+        if not self.is_master:
+            return
 
         model_state = self.model.state_dict()
         correct_model_state = OrderedDict()
