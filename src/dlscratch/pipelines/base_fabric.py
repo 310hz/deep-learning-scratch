@@ -19,7 +19,7 @@ from tqdm import tqdm
 
 DPATH_CHECKPOINTS = Path("checkpoints")
 MODULE_MODELS = "dlscratch.models"
-FNAME_STATE = "state.pth"
+FNAME_STATE = "state.ckpt"
 CPU = torch.device("cpu")
 EXCLUDE_MUON_LABELS = ["pe", "embed", "head", "norm"]
 
@@ -55,6 +55,9 @@ class Pipeline(ABC):
         self.fabric.seed_everything(seed)
         self.seed = seed
         self.is_master = self.fabric.is_global_zero
+        self.world_size = self.fabric.world_size
+        self.is_dist = self.world_size >= 2
+        self.global_rank = self.fabric.global_rank
         self.setup_config()
         self.fabric.print("Training started.")
 
@@ -132,8 +135,7 @@ class Pipeline(ABC):
                     self.save_checkpoint()
 
                 if now.is_saving_step:
-                    if self.is_master:
-                        self.save_checkpoint(snapshot=True)
+                    self.save_checkpoint(snapshot=True)
 
                 if now.is_last:
                     is_running = False
@@ -253,9 +255,17 @@ class Pipeline(ABC):
             self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
             self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
             self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
-            self.train_loader.load_state_dict(state_dict["train_loader"])
             self.now_steps = state_dict["now_steps"]
             self.wandb_id = state_dict["wandb_id"]
+
+            train_loader_state = state_dict["train_loader"]
+            assert len(train_loader_state) == self.world_size, (
+                f"train_loader_state has length {len(train_loader_state)}, "
+                f"but world_size is {self.world_size}."
+            )
+            self.train_loader.load_state_dict(
+                train_loader_state[self.global_rank]
+            )
 
     def show_train_info(self):
         n_params = sum(p.numel() for p in self.model.parameters())
@@ -304,6 +314,22 @@ class Pipeline(ABC):
         return result
 
     def save_checkpoint(self, snapshot=False):
+        if self.is_dist:
+            if self.is_master:
+                train_loader_state = [None] * self.fabric.get_world_size()
+            else:
+                train_loader_state = None
+            torch.distributed.gather_object(
+                self.train_loader.state_dict(),
+                train_loader_state,
+                dst=0,
+            )
+        else:
+            train_loader_state = [self.train_loader.state_dict()]
+
+        if not self.is_master:
+            return
+
         state = {
             "model": self.model,
             "optimizer_muon": self.optimizer_muon,
