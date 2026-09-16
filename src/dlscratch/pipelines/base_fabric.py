@@ -84,6 +84,13 @@ class Pipeline(ABC):
         )
         self.train_loader, self.test_loader = self.get_dataloader(test_stream)
         self.metrics = self.get_metrics(prefix="train/")
+        self.state = {
+            "model": self.model,
+            "optimizer_muon": self.optimizer_muon,
+            "optimizer_adam": self.optimizer_adam,
+            "scheduler_muon": self.scheduler_muon,
+            "scheduler_adam": self.scheduler_adam,
+        }
         self.load_state_dict()
 
         self.model, self.optimizer_muon, self.optimizer_adam = self.fabric.setup(
@@ -249,16 +256,9 @@ class Pipeline(ABC):
         return dataset
 
     def load_state_dict(self):
-        if state_dict := self.state_dict:
-            self.model.load_state_dict(state_dict["model"])
-            self.optimizer_muon.load_state_dict(state_dict["optimizer_muon"])
-            self.optimizer_adam.load_state_dict(state_dict["optimizer_adam"])
-            self.scheduler_muon.load_state_dict(state_dict["scheduler_muon"])
-            self.scheduler_adam.load_state_dict(state_dict["scheduler_adam"])
-            self.now_steps = state_dict["now_steps"]
-            self.wandb_id = state_dict["wandb_id"]
-
-            train_loader_state = state_dict["train_loader"]
+        if self.resume:
+            remainder = self.fabric.load(self.dpath_ckpt / FNAME_STATE, self.state)
+            train_loader_state = remainder["train_loader"]
             assert len(train_loader_state) == self.world_size, (
                 f"train_loader_state has length {len(train_loader_state)}, "
                 f"but world_size is {self.world_size}."
@@ -330,16 +330,12 @@ class Pipeline(ABC):
         if not self.is_master:
             return
 
-        state = {
-            "model": self.model,
-            "optimizer_muon": self.optimizer_muon,
-            "optimizer_adam": self.optimizer_adam,
-            "scheduler_muon": self.scheduler_muon.state_dict(),
-            "scheduler_adam": self.scheduler_adam.state_dict(),
-            "now_steps": self.now_steps,
+        state = self.state.update({
+            "train_loader": train_loader_state,
             "config": self.config.asdict(),
-            "wandb_id": self.logger.experiment.id
-        }
+            "now_steps": self.now_steps,
+            "wandb_id": self.logger.run_id,
+        })
         self.fabric.save(self.dpath_ckpt / FNAME_STATE, state)
 
         if snapshot:
