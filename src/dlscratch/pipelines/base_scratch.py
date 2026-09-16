@@ -370,13 +370,13 @@ class Pipeline(ABC):
 
         state = {
             "model": correct_model_state,
-            "config": self.config.asdict(),
             "optimizer_muon": self.optimizer_muon.state_dict(),
             "optimizer_adam": self.optimizer_adam.state_dict(),
             "scheduler_muon": self.scheduler_muon.state_dict(),
             "scheduler_adam": self.scheduler_adam.state_dict(),
-            "scaler": self.scaler.state_dict(),
             "train_loader": train_loader_state,
+            "scaler": self.scaler.state_dict(),
+            "config": self.config.asdict(),
             "now_steps": self.now_steps,
             "wandb_id": self.wandb_run.id,
         }
