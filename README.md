@@ -4,12 +4,17 @@ A collection of deep learning models implemented from scratch to deepen my under
 
 ## Models
 
-- Vanilla Transformer[^1]: [models/vanilla_transformer.py](models/vanilla_transformer.py)
-- GPT-2[^2]: [models/gpt2.py](models/gpt2.py)
-- Vision Transformer[^3]: [models/vision_transformer.py](models/vision_transformer.py)
-- CLIP[^4]: [models/clip.py](models/clip.py)
-- VGG16[^5]: [models/vgg.py](models/vgg.py)
-- ResNet34, ResNet50[^6]: [models/resnet.py](models/resnet.py)
+- Vanilla Transformer[^1]: [models/vanilla_transformer.py](src/dlscratch/models/vanilla_transformer.py)
+- GPT-2[^2]: [models/gpt2.py](src/dlscratch/models/gpt2.py)
+- Vision Transformer[^3]: [models/vision_transformer.py](src/dlscratch/models/vision_transformer.py)
+- CLIP[^4]: [models/clip.py](src/dlscratch/models/clip.py)
+- VGG16[^5]: [models/vgg.py](src/dlscratch/models/vgg.py)
+- ResNet34, ResNet50[^6]: [models/resnet.py](src/dlscratch/models/resnet.py)
+
+## Tasks
+
+- Image Classification: [tasks/image_classification.py](src/dlscratch/pipelines/tasks/image_classification.py)
+- Causal Language Modeling: [tasks/causal_language_modeling.py](src/dlscratch/pipelines/tasks/causal_language_modeling.py)
 
 [^1]: [Vaswani, Ashish, et al. "Attention Is All You Need." *Advances in Neural Information Processing Systems*, 2017, pp. 5998–6008. arXiv:1706.03762.](https://arxiv.org/abs/1706.03762)
 [^2]: [Radford, Alec, et al. "Language Models are Unsupervised Multitask Learners." OpenAI Blog, 2019.](https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf)
